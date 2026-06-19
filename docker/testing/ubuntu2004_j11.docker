@@ -82,10 +82,53 @@ RUN pip3 install virtualenv
 RUN pip3 install --upgrade wheel
 
 # openjdk + ant
+# NOTE: ubuntu:20.04 apt only provides openjdk up to 17, so JDK 21 and JDK 25 are both installed
+# below via manual GA tarball downloads (no openjdk-21/openjdk-25 apt packages exist on 20.04).
 RUN export DEBIAN_FRONTEND=noninteractive && \
     apt-get update && \
     apt-get install -y ca-certificates-java && \
     apt-get install -y --no-install-recommends openjdk-8-jdk openjdk-11-jdk openjdk-17-jdk ant ant-optional
+
+# install OpenJDK 21 (21.0.2 GA) manually, since ubuntu:20.04 apt has no openjdk-21 package.
+# Same multi-arch pattern as JDK 25 below; SHA256 values are the official GA .sha256 checksums.
+RUN sh -c 'set -ex; \
+  JDK21_VERSION="21.0.2"; \
+  JDK21_URL_BASE="https://download.java.net/java/GA/jdk21.0.2/f2283984656d49d69e91c558476027ac/13/GPL"; \
+  DEB_ARCH="$(dpkg --print-architecture)"; \
+  case "$DEB_ARCH" in \
+    amd64) JDK21_ARCH="x64"; JDK21_SHA256="a2def047a73941e01a73739f92755f86b895811afb1f91243db214cff5bdac3f";; \
+    arm64) JDK21_ARCH="aarch64"; JDK21_SHA256="08db1392a48d4eb5ea5315cf8f18b89dbaf36cda663ba882cf03c704c9257ec2";; \
+    *) echo "Unsupported architecture for JDK 21: $DEB_ARCH"; exit 1;; \
+  esac; \
+  JDK21_TAR="openjdk-${JDK21_VERSION}_linux-${JDK21_ARCH}_bin.tar.gz"; \
+  curl -L --fail --silent --retry 2 --retry-delay 5 --max-time 120 "${JDK21_URL_BASE}/${JDK21_TAR}" -o "$JDK21_TAR"; \
+  echo "${JDK21_SHA256}  ${JDK21_TAR}" | sha256sum --check --strict; \
+  mkdir -p /usr/lib/jvm/java-21-openjdk-${DEB_ARCH}; \
+  tar -C /usr/lib/jvm/java-21-openjdk-${DEB_ARCH} --strip-components=1 -xzf "$JDK21_TAR"; \
+  rm "$JDK21_TAR"; \
+  update-alternatives --install /usr/bin/java java /usr/lib/jvm/java-21-openjdk-${DEB_ARCH}/bin/java 1; \
+  update-alternatives --install /usr/bin/javac javac /usr/lib/jvm/java-21-openjdk-${DEB_ARCH}/bin/javac 1'
+
+# install OpenJDK 25 (25.0.2 GA) manually, since ubuntu:20.04 apt has no openjdk-25 package.
+# This image is built multi-arch (linux/amd64 + linux/arm64), so select the tarball + SHA256 by
+# the dpkg architecture. SHA256 values are the official checksums published alongside the GA tarballs.
+RUN sh -c 'set -ex; \
+  JDK25_VERSION="25.0.2"; \
+  JDK25_URL_BASE="https://download.java.net/java/GA/jdk25.0.2/b1e0dfa218384cb9959bdcb897162d4e/10/GPL"; \
+  DEB_ARCH="$(dpkg --print-architecture)"; \
+  case "$DEB_ARCH" in \
+    amd64) JDK25_ARCH="x64"; JDK25_SHA256="555ce0821e4fe175ea50d54518cd6fbece9663c1998de529bc6ce429534457df";; \
+    arm64) JDK25_ARCH="aarch64"; JDK25_SHA256="671208d205e70c9805da45a483f670d49dd64654990a7b7223ccffb2abb070dd";; \
+    *) echo "Unsupported architecture for JDK 25: $DEB_ARCH"; exit 1;; \
+  esac; \
+  JDK25_TAR="openjdk-${JDK25_VERSION}_linux-${JDK25_ARCH}_bin.tar.gz"; \
+  curl -L --fail --silent --retry 2 --retry-delay 5 --max-time 120 "${JDK25_URL_BASE}/${JDK25_TAR}" -o "$JDK25_TAR"; \
+  echo "${JDK25_SHA256}  ${JDK25_TAR}" | sha256sum --check --strict; \
+  mkdir -p /usr/lib/jvm/java-25-openjdk-${DEB_ARCH}; \
+  tar -C /usr/lib/jvm/java-25-openjdk-${DEB_ARCH} --strip-components=1 -xzf "$JDK25_TAR"; \
+  rm "$JDK25_TAR"; \
+  update-alternatives --install /usr/bin/java java /usr/lib/jvm/java-25-openjdk-${DEB_ARCH}/bin/java 1; \
+  update-alternatives --install /usr/bin/javac javac /usr/lib/jvm/java-25-openjdk-${DEB_ARCH}/bin/javac 1'
 
 # make Java 8 the default executable (we use to run all tests against Java 8)
 RUN update-java-alternatives --set java-1.8.0-openjdk-$(dpkg --print-architecture)
@@ -134,6 +177,8 @@ RUN echo 'export ANT_HOME=/usr/share/ant' >> /home/cassandra/.bashrc && \
     echo 'export JAVA8_HOME=/usr/lib/jvm/java-8-openjdk-$(dpkg --print-architecture)' >> /home/cassandra/.bashrc && \
     echo 'export JAVA11_HOME=/usr/lib/jvm/java-11-openjdk-$(dpkg --print-architecture)' >> /home/cassandra/.bashrc && \
     echo 'export JAVA17_HOME=/usr/lib/jvm/java-17-openjdk-$(dpkg --print-architecture)' >> /home/cassandra/.bashrc && \
+    echo 'export JAVA21_HOME=/usr/lib/jvm/java-21-openjdk-$(dpkg --print-architecture)' >> /home/cassandra/.bashrc && \
+    echo 'export JAVA25_HOME=/usr/lib/jvm/java-25-openjdk-$(dpkg --print-architecture)' >> /home/cassandra/.bashrc && \
     echo 'export JAVA_HOME=$JAVA8_HOME' >> /home/cassandra/.bashrc
 
 ENV ANT_HOME=/usr/share/ant
